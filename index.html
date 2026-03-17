@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Typing Pro Ultimate</title>
+
+<style>
+body{
+  margin:0;
+  font-family:Arial;
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  height:100vh;
+  background: linear-gradient(270deg,#0ea5e9,#9333ea,#f43f5e);
+  background-size:600% 600%;
+  animation:bg 10s infinite;
+  color:white;
+  overflow:hidden;
+}
+@keyframes bg{
+  0%{background-position:0%}
+  50%{background-position:100%}
+  100%{background-position:0%}
+}
+
+/* SHAKE */
+.shake{animation:shake 0.5s}
+@keyframes shake{
+  0%{transform:translate(0)}
+  25%{transform:translate(5px,-5px)}
+  50%{transform:translate(-5px,5px)}
+  75%{transform:translate(5px,5px)}
+  100%{transform:translate(0)}
+}
+
+#box{
+  width:1000px;height:650px;
+  background:#000a;
+  border-radius:20px;
+  padding:20px;
+  text-align:center;
+  position:relative;
+}
+
+#title{
+  position:absolute;
+  top:50%;
+  left:50%;
+  transform:translate(-50%,-50%);
+  font-size:60px;
+  opacity:0.15;
+}
+
+/* SCORE BOX */
+#scoreBox{
+  position:absolute;
+  top:10px;
+  right:20px;
+  font-size:14px;
+  text-align:right;
+}
+
+/* TEXT */
+#text{
+  font-size:38px;
+  background:#111;
+  padding:25px;
+  border-radius:10px;
+  margin:20px 0;
+  transition:opacity 0.15s;
+}
+
+.correct{color:#22c55e}
+
+.hidden{display:none}
+
+button{
+  padding:14px 30px;
+  border:none;
+  border-radius:12px;
+  background:#22c55e;
+  cursor:pointer;
+  font-size:18px;
+}
+
+/* TIMER */
+.danger{
+  color:red;
+  animation:blink 0.5s infinite;
+}
+@keyframes blink{50%{opacity:0}}
+
+#progressBar{height:12px;background:#222}
+#progress{height:100%;width:0;background:#22c55e}
+
+/* RESULT CENTER */
+#result{
+  position:absolute;
+  top:50%;
+  left:50%;
+  transform:translate(-50%,-50%);
+  background:black;
+  padding:60px;
+  border-radius:15px;
+  width:600px;
+  font-size:28px;
+  box-shadow:0 0 40px black;
+}
+
+#result h2{font-size:44px}
+
+/* CONFETTI */
+.confetti{
+  position:absolute;
+  width:10px;height:10px;
+  animation:fall 2s linear forwards;
+}
+@keyframes fall{
+  to{transform:translateY(700px) rotate(720deg);opacity:0}
+}
+</style>
+</head>
+
+<body>
+
+<div id="box">
+
+<div id="title">⌨️ TYPING PRO</div>
+
+<div id="scoreBox"></div>
+
+<div id="setup">
+<h1>🔥 Typing Pro</h1>
+<select id="minutes">
+<option value="1">1 min</option>
+<option value="2">2 min</option>
+</select>
+<br><br>
+<button id="startBtn">▶ Start Game</button>
+<p>Press SPACE to start</p>
+</div>
+
+<div id="game" class="hidden">
+<h2>⏱ <span id="time"></span></h2>
+<div id="progressBar"><div id="progress"></div></div>
+<div id="text"></div>
+<input id="input" style="opacity:0;">
+</div>
+
+<div id="result" class="hidden"></div>
+
+</div>
+
+<script>
+
+/* SENTENCES (CORRECT GRAMMAR) */
+const allTexts=[
+"Practice makes perfect.",
+"Time flies when you are having fun.",
+"Better late than never.",
+"Actions speak louder than words.",
+"Do not judge a book by its cover.",
+"Every cloud has a silver lining.",
+"Knowledge is power.",
+"Stay focused and keep improving.",
+"Never give up on your dreams.",
+"Discipline creates strong habits."
+];
+
+/* NO REPEAT */
+let texts=[...allTexts];
+function getText(){
+ if(texts.length===0) texts=[...allTexts];
+ let i=Math.floor(Math.random()*texts.length);
+ return texts.splice(i,1)[0];
+}
+
+/* VARIABLES */
+let current="",index=0,correct=0,wrong=0,time=0,timer;
+let finished=false,gameStarted=false;
+
+const textEl=document.getElementById("text");
+const input=document.getElementById("input");
+const progress=document.getElementById("progress");
+const timeEl=document.getElementById("time");
+const scoreBox=document.getElementById("scoreBox");
+
+/* LOAD SCORE */
+function loadScore(){
+ let best=localStorage.getItem("bestWPM")||0;
+ let rank=localStorage.getItem("bestRank")||"-";
+ let last=localStorage.getItem("lastWPM")||0;
+
+ scoreBox.innerHTML=`
+ 🏆 Best: ${best} WPM<br>
+ 🥇 Rank: ${rank}<br>
+ 🧾 Last: ${last} WPM
+ `;
+}
+loadScore();
+
+/* SOUND */
+const ctx=new AudioContext();
+
+function keySound(){
+ let o=ctx.createOscillator(),g=ctx.createGain();
+ o.frequency.value=350+Math.random()*100;
+ g.gain.value=0.02;
+ o.connect(g);g.connect(ctx.destination);
+ o.start();o.stop(ctx.currentTime+0.03);
+}
+
+function errorSound(){
+ let o=ctx.createOscillator(),g=ctx.createGain();
+ o.frequency.value=120;
+ g.gain.value=0.05;
+ o.connect(g);g.connect(ctx.destination);
+ o.start();o.stop(ctx.currentTime+0.08);
+}
+
+function tickSound(speed){
+ let o=ctx.createOscillator(),g=ctx.createGain();
+ o.frequency.value=800;
+ g.gain.value=0.04;
+ o.connect(g);g.connect(ctx.destination);
+ o.start();o.stop(ctx.currentTime+speed);
+}
+
+/* LOAD TEXT */
+function loadText(){
+ finished=false;
+ current=getText();
+ index=0;
+ textEl.innerHTML=current.split("").map(c=>`<span>${c}</span>`).join("");
+ progress.style.width="0%";
+}
+
+/* START */
+function startGame(){
+ if(gameStarted) return;
+ gameStarted=true;
+
+ document.getElementById("setup").classList.add("hidden");
+ document.getElementById("game").classList.remove("hidden");
+
+ time=document.getElementById("minutes").value*60;
+ correct=0; wrong=0;
+
+ loadText();
+ input.focus();
+
+ timer=setInterval(()=>{
+  time--;
+  timeEl.textContent=time+"s";
+
+  if(time<=5){
+    timeEl.classList.add("danger");
+    tickSound(0.08);
+  }else if(time<=10){
+    tickSound(0.03);
+  }
+
+  if(time<=0) endGame();
+
+ },1000);
+}
+
+/* TYPING */
+input.addEventListener("keydown",e=>{
+ if(finished) return;
+
+ const chars=textEl.querySelectorAll("span");
+
+ if(e.key.length===1){
+  if(e.key===chars[index].innerText){
+    chars[index].classList.add("correct");
+    index++; correct++;
+    keySound();
+
+    progress.style.width=(index/chars.length)*100+"%";
+
+    if(index===chars.length){
+      finished=true;
+      textEl.style.opacity="0";
+      setTimeout(()=>{
+        loadText();
+        textEl.style.opacity="1";
+      },120);
+    }
+
+  }else{
+    wrong++;
+    errorSound();
+    return;
+  }
+ }
+
+ if(e.key==="Backspace") e.preventDefault();
+});
+
+/* CONFETTI */
+function confetti(){
+ for(let i=0;i<40;i++){
+   let c=document.createElement("div");
+   c.className="confetti";
+   c.style.left=Math.random()*100+"%";
+   c.style.background=`hsl(${Math.random()*360},100%,50%)`;
+   document.body.appendChild(c);
+   setTimeout(()=>c.remove(),2000);
+ }
+}
+
+/* RANK */
+function getRank(wpm){
+ if(wpm<20) return "🐢 Beginner";
+ if(wpm<40) return "🙂 Average";
+ if(wpm<60) return "⚡ Fast";
+ if(wpm<80) return "🔥 Pro";
+ return "💀 GODLIKE";
+}
+
+/* END */
+function endGame(){
+ clearInterval(timer);
+
+ document.body.classList.add("shake");
+
+ let mins=document.getElementById("minutes").value;
+ let wpm=Math.round((correct/5)/mins);
+ let rank=getRank(wpm);
+
+ localStorage.setItem("lastWPM",wpm);
+
+ let best=localStorage.getItem("bestWPM")||0;
+ if(wpm>best){
+   localStorage.setItem("bestWPM",wpm);
+   localStorage.setItem("bestRank",rank);
+ }
+
+ if(rank.includes("GODLIKE")) confetti();
+
+ document.getElementById("game").classList.add("hidden");
+
+ let res=document.getElementById("result");
+ res.classList.remove("hidden");
+
+ res.innerHTML=`
+ <h2>🏆 RESULT</h2>
+ <p>⚡ WPM: ${wpm}</p>
+ <p>🏅 Rank: ${rank}</p>
+ <p>✅ Correct: ${correct}</p>
+ <p>❌ Wrong: ${wrong}</p>
+ <button onclick="location.reload()">Play Again</button>
+ `;
+
+ loadScore();
+}
+
+/* SPACE ONLY START */
+document.addEventListener("keydown",e=>{
+ if(e.code==="Space" && !gameStarted){
+  e.preventDefault();
+  startGame();
+ }else if(e.code==="Space"){
+  e.preventDefault();
+ }
+});
+
+/* BUTTON */
+document.getElementById("startBtn").onclick=startGame;
+
+</script>
+</body>
+</html>
